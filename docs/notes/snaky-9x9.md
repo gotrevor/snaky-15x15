@@ -13,8 +13,8 @@ The evidence is a certificate of 3,650,251 nodes, accepted by an independent che
 Snaky is the hexomino {(0,0),(1,0),(2,0),(3,0),(3,1),(4,1)}:
 
 ```
-. . . . X X
-X X X X . .
+. . . X X
+X X X X .
 ```
 
 Two players alternately claim empty cells of the board; Black (Maker) moves first.  Black wins on owning all six cells of some copy of Snaky (any rotation or reflection, inside the board); White (Breaker) only blocks.  If the board fills first, White wins.  This is Harary's achievement game in the weak sense, the one in which Snaky's status was the last open hexomino case.
