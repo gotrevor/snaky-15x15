@@ -323,3 +323,70 @@ export class ShardedCert {
     return t;
   }
 }
+
+// How the page draws a pairing so that every pair reads on its own.  A pair whose straight segment
+// crosses no cell centre (neighbours, a knight's move apart) is drawn straight: no other pair can
+// lie along it.  A longer one runs over the cells between its ends, where a collinear pair would
+// hide inside it, so it bows into an arc (`bow` +-1, +-2: the side, along the left normal of a->b,
+// and how far); collinear arcs that overlap get different bows, the first toward the board's
+// middle.  `colour` (0 .. ncolours-1) differs between pairs that overlap, cross, or come within
+// `near` cells of each other, as far as the palette allows; a pair that overlaps fewer than
+// ncolours others always differs from each of them.
+export function pairLayout(rows, cols, pairs, ncolours = 5, near = 1.5) {
+  const pt = (c) => [c % cols, Math.floor(c / cols)];
+  const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+  const out = pairs.map(([a, b]) => {
+    const [x1, y1] = pt(a), [x2, y2] = pt(b);
+    const g = gcd(Math.abs(x2 - x1), Math.abs(y2 - y1));
+    return { a, b, p: [x1, y1], q: [x2, y2], arc: g > 1, bow: 0, colour: 0 };
+  });
+  const cross = (u, v) => u[0] * v[1] - u[1] * v[0];
+  const sub = (u, v) => [u[0] - v[0], u[1] - v[1]];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1];
+  // Positive-length overlap of two collinear segments.
+  const overlap = (s, t) => {
+    const d = sub(s.q, s.p);
+    if (cross(d, sub(t.q, t.p)) !== 0 || cross(d, sub(t.p, s.p)) !== 0) return false;
+    const u = [dot(sub(t.p, s.p), d), dot(sub(t.q, s.p), d)].sort((m, n) => m - n);
+    return Math.max(0, u[0]) < Math.min(dot(d, d), u[1]);
+  };
+  const mid = [(cols - 1) / 2, (rows - 1) / 2];
+  for (const s of out) {
+    if (!s.arc) continue;
+    const d = sub(s.q, s.p), n = [-d[1], d[0]];
+    const c = [(s.p[0] + s.q[0]) / 2, (s.p[1] + s.q[1]) / 2];
+    const first = dot(n, sub(mid, c)) < 0 ? -1 : 1;
+    const taken = new Set();
+    for (const t of out) {
+      if (t === s || !t.bow || !overlap(s, t)) continue;
+      // t's bow is along t's own normal, which is s's or its opposite.
+      taken.add(cross(sub(t.q, t.p), d) === 0 && dot(sub(t.q, t.p), d) < 0 ? -t.bow : t.bow);
+    }
+    for (let k = 1; !s.bow; k++) s.bow = [k * first, -k * first].find((b) => !taken.has(b)) || 0;
+  }
+  const segDist = (s, t) => {
+    const ptSeg = (r, u, v) => {
+      const d = sub(v, u), k = Math.max(0, Math.min(1, dot(sub(r, u), d) / dot(d, d)));
+      return Math.hypot(r[0] - u[0] - k * d[0], r[1] - u[1] - k * d[1]);
+    };
+    const side = (u, v, r) => Math.sign(cross(sub(v, u), sub(r, u)));
+    if (side(s.p, s.q, t.p) * side(s.p, s.q, t.q) < 0 && side(t.p, t.q, s.p) * side(t.p, t.q, s.q) < 0) return 0;
+    return Math.min(ptSeg(s.p, t.p, t.q), ptSeg(s.q, t.p, t.q), ptSeg(t.p, s.p, s.q), ptSeg(t.q, s.p, s.q));
+  };
+  const nbrs = out.map((s) => out.flatMap((t) => {
+    if (t === s) return [];
+    if (overlap(s, t)) return [{ t, w: 1000 }];
+    const dd = segDist(s, t);
+    return dd < near ? [{ t, w: dd === 0 ? 3 : 1 }] : [];
+  }));
+  // Most constrained first (most neighbours), then in board order, so the result is deterministic.
+  const order = out.map((_, i) => i).sort((i, j) => nbrs[j].length - nbrs[i].length || i - j);
+  const done = new Set();
+  for (const i of order) {
+    const cost = Array(ncolours).fill(0);
+    for (const { t, w } of nbrs[i]) if (done.has(t)) cost[t.colour] += w;
+    out[i].colour = cost.indexOf(Math.min(...cost));
+    done.add(out[i]);
+  }
+  return out.map(({ a, b, bow, colour }) => ({ a, b, bow, colour }));
+}

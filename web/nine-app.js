@@ -1,5 +1,5 @@
 import { label, parseLabel, hintMarks, BLACK, EMPTY } from './engine.js';
-import { ShardedCert, repOf, Play } from './nine.js';
+import { ShardedCert, repOf, Play, pairLayout } from './nine.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const $ = (id) => document.getElementById(id);
@@ -73,6 +73,26 @@ function drawGrid(onCell) {
   for (let x = 0; x < N; x++) el('text', { x: sx(x) + 0.5, y: N + M / 2, class: 'coord' }, svg).textContent = String.fromCharCode(97 + x);
   for (let y = 0; y < N; y++) el('text', { x: -M / 2, y: sy(y) + 0.5, class: 'coord' }, svg).textContent = String(y + 1);
 }
+
+// White's pairing: one colour per pair, and a pair that spans other cells bows into an arc, so
+// collinear pairs never merge into one line (pairLayout in nine.js picks the bows and colours).
+function drawPairs(pairs) {
+  const g = el('g', { 'pointer-events': 'none' }, svg);
+  for (const { a, b, bow, colour } of pairLayout(N, N, pairs, PAIR_COLOURS)) {
+    const [x1, y1] = centre(a), [x2, y2] = centre(b);
+    const cls = `pair pc${colour}`;
+    if (!bow) el('line', { x1, y1, x2, y2, class: cls }, g);
+    else {
+      // The bow is along a->b's left normal on the board (row 1 at the bottom); the screen's y
+      // runs down, so that normal is (dy, -dx) in screen terms.
+      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), h = 0.5 * bow / len;
+      const cx = (x1 + x2) / 2 + h * dy, cy = (y1 + y2) / 2 - h * dx;
+      el('path', { d: `M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}`, class: cls }, g);
+    }
+    for (const [cx, cy] of [[x1, y1], [x2, y2]]) el('circle', { cx, cy, r: 0.11, class: `pair-end pc${colour}` }, g);
+  }
+}
+const PAIR_COLOURS = 5;   // .pc0 .. .pc4 in style.css
 
 const FIRST = 'Your move: you are Black.  Pick a first move.';
 
@@ -222,12 +242,7 @@ function render() {
   const view = play && play.view();
   if (play) {
     if (view && view.kind === 'pave' && $('pairs').checked) {
-      const g = el('g', { 'pointer-events': 'none' }, svg);
-      for (const [a, b] of view.pairs) {
-        const [x1, y1] = centre(a), [x2, y2] = centre(b);
-        el('line', { x1, y1, x2, y2, class: 'pair' }, g);
-        for (const [cx, cy] of [[x1, y1], [x2, y2]]) el('circle', { cx, cy, r: 0.11, class: 'pair-end' }, g);
-      }
+      drawPairs(view.pairs);
     }
     play.board.forEach((v, cell) => {
       if (v === EMPTY) return;

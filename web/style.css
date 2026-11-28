@@ -137,8 +137,14 @@ code { font-size: 0.9em; }
 .bar-fail { fill: #b9b0a0; }
 .bar-proved { fill: var(--good); }
 .bar-running { fill: none; stroke: var(--hot); stroke-width: 1.2; stroke-dasharray: 3 2; }
-.pair { stroke: #1f4fc4; stroke-width: 0.1; stroke-linecap: round; opacity: 0.55; }
-.pair-end { fill: #1f4fc4; opacity: 0.7; }
+.pair { fill: none; stroke: var(--pc); stroke-width: 0.09; stroke-linecap: round; opacity: 0.75; }
+.pair-end { fill: var(--pc); }
+/* White's pairing, one colour per pair (nine-app.js PAIR_COLOURS): blue, vermilion, green, purple, slate. */
+.pc0 { --pc: #1f4fc4; }
+.pc1 { --pc: #c2410c; }
+.pc2 { --pc: #15803d; }
+.pc3 { --pc: #7e3fa8; }
+.pc4 { --pc: #4b5563; }
 .cell.sel { stroke: var(--ink); stroke-width: 0.08; stroke-dasharray: none; animation: none; }
 nav.repo a { color: inherit; }
 .hint-disc.hint-unknown { stroke: #7a4fb0; stroke-dasharray: 0.14 0.08; fill: #f4eefa; }
