@@ -194,10 +194,10 @@ function hintText(hints) {
   let head;
   if (view && view.kind === 'pave') {
     head = $('pairs').checked
-      ? 'White holds a pairing (the linked cells): it answers every move, so every move scores 0.'
-      : 'White holds a pairing: it answers every move, so every move scores 0 (green).';
+      ? 'White holds a pairing (the linked cells): it answers each move with its partner, so every move scores 0.  Play goes on until no Snaky fits.'
+      : 'White holds a pairing: it answers each move with its partner, so every move scores 0 (green).  Play goes on until no Snaky fits.';
   } else if (best === 0) {
-    head = 'The proof ends after your next move (green board): whatever you play, White\'s reply reaches a pairing.';
+    head = 'Decided, not over: whatever you play next, White\'s answer reaches a pairing (linked cells, one pair in every Snaky you could still make).  Play anywhere to see it.';
   } else if (marks && marks.uniform) {
     head = `Every move scores the same (green board): White's proof needs up to ${best} more Black moves whatever you play.`;
   } else if (best !== null) {
@@ -248,7 +248,8 @@ function render() {
   svg.classList.toggle('allbest', allBest);
   if (showHints && !paired && !allBest) drawHints(hints);
   const t = showHints ? hintText(hints) : null;
-  $('hints-help').hidden = !t || !t.values;
+  $('hints-help').hidden = !t || !t.values || allBest || paired;
+  $('green-help').hidden = !allBest;
   $('hint-head').textContent = t ? [t.head, t.rest].filter(Boolean).join('  ') : '';
   const list = $('moves');
   list.replaceChildren();
