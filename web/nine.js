@@ -1,6 +1,6 @@
-// White's proved strategy for 9 x 9 Snaky, read off a certificate in snaky-white-cert-txt-v1
-// (written by the search repo's exporter; every certificate there passes an independent checker
-// before it is published).  No search here: the page plays the certificate.
+// White's proved strategy for 9 x 9 Snaky, read off a certificate in snaky-white-cert-txt-v1, or
+// the same node lines split into shards (tools/nine-web-data, from the published release that
+// checker/check.py accepts).  No search here: the page plays the certificate.
 //
 // The certificate is a tree of Black-to-move nodes.  At a "moves" node, Black's move b has White's
 // reply w (or a pass) and a child node.  At a "pave" leaf White holds a pairing: disjoint free
@@ -35,7 +35,7 @@ export function parseCert(text) {
 export function getNode(cert, i) {
   let n = cert.cache.get(i);
   if (n) return n;
-  const line = cert.lines[i];
+  const line = cert.line ? cert.line(i) : cert.lines[i];
   if (!line) throw new Error(`no node ${i}`);
   if (line[0] === 'p') {
     const pave = new Map();
@@ -47,8 +47,11 @@ export function getNode(cert, i) {
     n = { pave };
   } else if (line[0] === 'm') {
     const moves = new Map();
+    // A sharded certificate also gives each child's height: "<hex child>.<height>".
     for (const g of line.slice(1).split(' ')) {
-      moves.set(cellOf(g[0]), { w: g[1] === '!' ? null : cellOf(g[1]), child: parseInt(g.slice(2), 16) });
+      const [child, h] = g.slice(2).split('.');
+      moves.set(cellOf(g[0]), { w: g[1] === '!' ? null : cellOf(g[1]), child: parseInt(child, 16),
+        h: h === undefined ? undefined : Number(h) });
     }
     n = { moves };
   } else {
@@ -61,6 +64,7 @@ export function getNode(cert, i) {
 // The most Black moves White's tree can still need from node i before every line reaches a
 // pairing (0 at a pairing).  The exporter computes the same number for each root.
 export function height(cert, i) {
+  if (cert.line) throw new Error('a sharded certificate carries its heights (moves entry .h)');
   if (!cert.heights) cert.heights = new Map();
   const memo = cert.heights;
   if (memo.has(i)) return memo.get(i);
@@ -112,8 +116,7 @@ export class Play {
     this.cert = null;
     this.node = -1;
     this.won = null;       // 'white' once no Snaky fits; 'black' only if the certificate were wrong
-    this.winCells = null;  //   (or, off the proof, against White's guesses)
-    this.unknown = false;  // off the proof: no certificate covers this line
+    this.winCells = null;
   }
 
   // Follow `cert` from its root; g maps board cells to certificate cells (identity if omitted).
@@ -136,15 +139,6 @@ export class Play {
     this.place(BLACK, cell, null);
     this.attach(cert, g);
     this.place(WHITE, this.finv[cert.white[0]], 'tree');
-    return this.history.at(-1).cell;
-  }
-
-  // An open first move: no certificate yet.  White answers `reply` and the game goes on off the
-  // proof, White playing the extra-stone heuristic.
-  firstMoveUnknown(cell, reply) {
-    this.place(BLACK, cell, null);
-    this.unknown = true;
-    this.place(WHITE, reply >= 0 && this.board[reply] === EMPTY ? reply : this.extra(), 'candidate');
     return this.history.at(-1).cell;
   }
 
@@ -174,7 +168,6 @@ export class Play {
   }
 
   answer(a) {
-    if (this.unknown) return { cell: this.extra(), why: 'guess' };
     let c = this.f[a];
     const n = getNode(this.cert, this.node);
     if (n.pave) {
@@ -229,8 +222,8 @@ export class Play {
 
   // Black hints, one per empty cell: {cell, kind, value}.  kind 'value': after Black plays there,
   // White's tree can still need `value` more Black moves before a pairing.  'dead': the cell is in
-  // no Snaky that can still fit.  'win': Black completes a Snaky there (only off the proof).
-  // 'unknown': off the proof, nothing is known.
+  // no Snaky that can still fit.  'win': Black completes a Snaky there (only if the certificate
+  // were wrong).  A sharded certificate must have the current node loaded (ShardedCert.ensure).
   hints() {
     const live = this.live();
     const inLive = new Set(live.flat());
@@ -239,13 +232,13 @@ export class Play {
       const empty = p.filter((i) => this.board[i] === EMPTY);
       if (empty.length === 1) wins.add(empty[0]);
     }
-    const n = this.cert && !this.unknown ? getNode(this.cert, this.node) : null;
+    const n = this.cert ? getNode(this.cert, this.node) : null;
     const out = [];
     this.board.forEach((v, a) => {
       if (v !== EMPTY) return;
       if (wins.has(a)) out.push({ cell: a, kind: 'win' });
       else if (!inLive.has(a)) out.push({ cell: a, kind: 'dead' });
-      else if (!n) out.push({ cell: a, kind: 'unknown' });
+      else if (!n) throw new Error('no certificate attached');
       else if (n.pave) out.push({ cell: a, kind: 'value', value: 0 });
       else {
         const c = this.f[a];
@@ -256,7 +249,7 @@ export class Play {
           if (!g) throw new Error(`certificate has no answer to Black ${label(this.cols, a)}`);
           hit = n.moves.get(g[c]);
         }
-        out.push({ cell: a, kind: 'value', value: height(this.cert, hit.child) });
+        out.push({ cell: a, kind: 'value', value: hit.h ?? height(this.cert, hit.child) });
       }
     });
     return out;
@@ -265,7 +258,7 @@ export class Play {
   // What the certificate holds at this moment, on the board: a pairing (pairs with both cells
   // still empty) or a tree node and how many Black moves it answers directly.
   view() {
-    if (!this.cert || this.unknown || this.won) return null;
+    if (!this.cert || this.won) return null;
     const n = getNode(this.cert, this.node);
     if (n.pave) {
       const pairs = [];
@@ -280,109 +273,53 @@ export class Play {
   }
 }
 
-// Walking the live search on an open first move: a snaky-white-report-v1 map (written by the
-// prover every minute) keyed by the move path in the search's frame, "c2", "c2 d5", "c2 d5 e5",
-// ...; moves alternate Black, White.  A key ending on Black's move holds a White record
-// {side: "W", cands: {cell: status}} (or result "double threat"); a key ending on White's move
-// a Black record {side: "B", moves: {cell: [status, reply]}} (or result "paved" | "no depth left"
-// | "black won").  Black moves are listed up to the position's symmetry, so a move is mapped onto
-// a listed one by a symmetry fixing the position (the prover's stabilizer: live Snakys' union U
-// and Black's stones on U), and the frame follows, as in Play.
-export class Explorer {
-  constructor(rows, cols, nodes) {
+// A first move's tree as tools/nine-web-data writes it: node lines in shards, shard k holding
+// nodes starts[k] .. starts[k+1]-1, fetched by `fetchShard(k)` (a Promise of its text) when the
+// game first needs one of its nodes.  getNode works on it once `ensure` has loaded the node.
+export class ShardedCert {
+  constructor(rows, cols, { cell, reply, root, starts }, fetchShard) {
     this.rows = rows;
     this.cols = cols;
-    this.nodes = nodes || {};
-    this.placements = placements(rows, cols);
-    this.syms = symmetries(rows, cols);
-    this.board = new Int8Array(rows * cols);
-    this.history = [];   // [{color, cell}] on the board
-    this.path = [];      // the same moves in the search's frame
-    this.f = this.syms[0];
-    this.finv = this.syms[0];
+    this.root = root;
+    this.black = [parseLabel(cols, cell)];
+    this.white = [parseLabel(cols, reply)];
+    this.starts = starts;
+    this.fetchShard = fetchShard;
+    this.text = new Map();      // node -> line
+    this.loading = new Map();   // shard -> Promise
+    this.cache = new Map();
   }
 
-  // Black's first move `cell`, with g mapping it onto the search's first move.
-  start(cell, g) {
-    this.f = g;
-    this.finv = invert(g);
-    this.place(cell);
-  }
-
-  toMove() { return this.history.length % 2 === 0 ? BLACK : WHITE; }
-  key() { return this.path.map((c) => label(this.cols, c)).join(' '); }
-  record() { return this.nodes[this.key()] || null; }
-
-  // Listed cells of the current record, in the search's frame, as a Map cell -> {status, reply}.
-  listed() {
-    const r = this.record();
-    const out = new Map();
-    if (!r) return out;
-    const entries = r.side === 'W' ? Object.entries(r.cands || {}).map(([k, s]) => [k, s, null])
-      : Object.entries(r.moves || {}).map(([k, [s, w]]) => [k, s, w]);
-    for (const [k, s, w] of entries) {
-      out.set(parseLabel(this.cols, k), { status: s, reply: w == null ? -1 : parseLabel(this.cols, w) });
+  shardOf(i) {
+    let lo = 0, hi = this.starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.starts[mid] <= i) lo = mid; else hi = mid - 1;
     }
-    return out;
+    return lo;
   }
 
-  normal() {
-    const vb = new Set(), vw = new Set();
-    this.path.forEach((c, i) => (i % 2 === 0 ? vb : vw).add(c));
-    const live = this.placements.filter((p) => p.every((i) => !vw.has(i)));
-    const U = new Set(live.flat());
-    return { U, Bn: new Set([...vb].filter((i) => U.has(i))) };
-  }
-
-  // A symmetry fixing the position that maps search cell c into `cells`, or null.
-  cover(c, cells) {
-    if (cells.has(c)) return this.syms[0];
-    const { U, Bn } = this.normal();
-    const fixes = (g, S) => [...S].every((i) => S.has(g[i]));
-    return this.syms.find((g) => cells.has(g[c]) && fixes(g, U) && fixes(g, Bn)) || null;
-  }
-
-  // For each empty board cell: {cell, status, reply} with status from the record, 'dead' (Black to
-  // move, in no live Snaky), 'unknown' (no record here, or the cell is not listed).
-  marks() {
-    const listed = this.listed();
-    const { U } = this.normal();
-    const black = this.toMove() === BLACK;
-    const out = [];
-    this.board.forEach((v, a) => {
-      if (v !== EMPTY) return;
-      const c = this.f[a];
-      if (black && !U.has(c)) { out.push({ cell: a, status: 'dead' }); return; }
-      const g = listed.size ? this.cover(c, listed) : null;
-      if (!g) { out.push({ cell: a, status: 'unknown' }); return; }
-      const e = listed.get(g[c]);
-      // The reply, back on the board: g fixes the position, so map through g's inverse.
-      const reply = e.reply < 0 ? -1 : this.finv[invert(g)[e.reply]];
-      out.push({ cell: a, status: e.status, reply });
+  ensure(i) {
+    if (this.text.has(i)) return Promise.resolve();
+    const k = this.shardOf(i);
+    if (!this.loading.has(k)) {
+      this.loading.set(k, Promise.resolve(this.fetchShard(k)).then((t) => {
+        const lines = t.split('\n');
+        const end = k + 1 < this.starts.length ? this.starts[k + 1] : Infinity;
+        for (let j = 0; j < lines.length && this.starts[k] + j < end; j++) {
+          if (lines[j]) this.text.set(this.starts[k] + j, lines[j]);
+        }
+        if (end !== Infinity && !this.text.has(end - 1)) throw new Error(`shard ${k} is short`);
+      }).catch((e) => { this.loading.delete(k); throw e; }));
+    }
+    return this.loading.get(k).then(() => {
+      if (!this.text.has(i)) throw new Error(`node ${i} is not in shard ${k}`);
     });
-    return out;
   }
 
-  place(cell) {
-    if (this.board[cell] !== EMPTY) throw new Error(`${label(this.cols, cell)} is taken`);
-    const color = this.toMove();
-    let c = this.f[cell];
-    if (this.path.length) {
-      const listed = this.listed();
-      const g = listed.size ? this.cover(c, listed) : null;
-      if (g && g !== this.syms[0]) {
-        this.f = this.f.map((v) => g[v]);
-        this.finv = invert(this.f);
-        c = g[c];
-      }
-    }
-    this.board[cell] = color;
-    this.history.push({ color, cell });
-    this.path.push(c);
-    return cell;
-  }
-
-  winner() {
-    return this.placements.some((p) => p.every((i) => this.board[i] === BLACK)) ? 'black' : null;
+  line(i) {
+    const t = this.text.get(i);
+    if (t === undefined) throw new Error(`node ${i} is not loaded`);
+    return t;
   }
 }

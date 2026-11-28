@@ -3,66 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Snaky 9 × 9: the White proof, in progress</title>
-<meta name="description" content="A computer search is proving that White stops the Snaky hexomino on a 9 × 9 board. See which of Black's first moves are settled, and play Black against the proofs found so far.">
+<title>Snaky 9 × 9: White wins, proved</title>
+<meta name="description" content="White stops the Snaky hexomino on the 9 × 9 board: a checked certificate, checked in Lean too. Play Black against White's proved strategy and lose every time.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="nine">
 <header>
-  <h1>Snaky 9 × 9 <span class="sub">the White proof, in progress</span></h1>
+  <h1>Snaky 9 × 9 <span class="sub">White wins, proved</span></h1>
   <nav class="repo"><a href="./">15 × 15: play White against Black's proof</a></nav>
 </header>
 
 <main>
   <section class="board-wrap">
     <svg id="board" role="grid" aria-label="9 by 9 board"></svg>
-    <div id="play-buttons" class="buttons under-board" hidden>
+    <div id="play-buttons" class="buttons under-board">
       <button id="undo" title="Take back your last move">Take back</button>
       <button id="new">New game</button>
     </div>
   </section>
 
   <aside class="panel">
-    <div class="tabs" role="tablist">
-      <button id="tab-progress" role="tab" aria-selected="true">Progress</button>
-      <button id="tab-play" role="tab" aria-selected="false">Play Black</button>
-    </div>
-
-    <div id="progress-panel">
-      <div id="summary" class="summary">Loading the snapshot…</div>
-      <div id="bar" class="bar" aria-hidden="true"></div>
-      <div id="stamp" class="bound"></div>
-      <ul class="help legend">
-        <li><span class="key key-proved"></span> proved: White wins after this first move</li>
-        <li><span class="key key-running"></span> open, a search is running now</li>
-        <li><span class="key key-open"></span> open, no search running</li>
-      </ul>
-      <p class="help">The number on each first move is the depth: how many more Black moves White's
-        tree may take before every line ends in a pairing.  "≥ 16" means depths up to 15 were searched
-        without a proof.  Click a cell for its record.</p>
-      <div id="detail" class="detail"></div>
-    </div>
-
-    <div id="play-panel" hidden>
-      <div id="status" class="status" aria-live="polite"></div>
+    <div id="play-panel">
+      <div id="status" class="status" aria-live="polite">Loading White's proof…</div>
       <div id="why" class="bound"></div>
       <div id="hint-head" class="hint-head"></div>
       <label class="toggle"><input type="checkbox" id="bhints" checked> Black hints</label>
       <ul id="hints-help" class="help" hidden>
-        <li id="hints-legend">Big number: Black moves you give up against your best known move.  Small: the most
-          Black moves White's proof can still need after you play there, before every line ends
-          in a pairing.  Green 0, amber 1-2, red 3+.</li>
-        <li id="hints-q"><span class="key key-q">?</span> An unknown path: no proof covers this
-          move yet.  You can play it, but from there White only guesses.</li>
-      </ul>
-      <ul id="explore-help" class="help legend" hidden>
-        <li>Exploring an open first move: you play both sides, following the live search.</li>
-        <li><b class="xs-open">✕</b> open: the search has no answer yet at this depth (an open sub-line)
-          · <b class="xs-searching">…</b> being searched now · <b class="xs-proved">✓</b> proved deeper
-          · <b class="xs-pave">P</b> answered straight into a pairing.  Blank: not reached yet, or skipped because an earlier move already refuted this reply.  →: White's reply.</li>
-        <li id="xpass-wrap" hidden><label>Show <select id="xpass">
-          <option value="nodes">the pass in progress</option>
-          <option value="last">the last complete pass</option></select></label></li>
+        <li>Big number: Black moves you give up against your best move.  Small: the most Black
+          moves White's proof can still need after you play there, before every line ends in a
+          pairing.  Green 0, amber 1-2, red 3+.</li>
       </ul>
       <label class="toggle"><input type="checkbox" id="pairs" checked> Show White's pairing</label>
       <p id="pairs-help" class="help">At a pairing, every Snaky that could still fit contains one
@@ -73,34 +42,33 @@
 </main>
 
 <section class="about">
-  <h2>What is being proved</h2>
+  <h2>What is proved</h2>
   <p>
     Black and White take turns claiming cells; Black moves first.  Black wins by owning all six
     cells of a <b>Snaky</b> (any rotation or reflection), and White wins by stopping that.  On
-    15 × 15 Black wins (<a href="./">play it</a>).  Halupczok and Schlage-Puchta showed White wins on
-    8 × 8 (2007), and our search has a checked certificate for 8 × 9.  This page follows the attempt
-    to prove that White also wins on 9 × 9.
+    15 × 15 Black wins (<a href="./">play it</a>).  On the empty 9 × 9 board <b>White wins</b>, so
+    Snaky's board number is between 10 and 15.  The announcement, with how it was found and
+    what is not claimed: <a href="https://github.com/gotrevor/snaky-15x15/blob/main/docs/notes/snaky-9x9.md">Snaky:
+    Breaker wins on 9 × 9</a>.
   </p>
   <p>
-    Up to the board's symmetries Black has 15 first moves, so the proof splits into 15 pieces.  For
-    each one, a search looks for a tree of White replies whose every line ends in a <i>pairing</i>:
-    disjoint pairs of empty cells such that every Snaky that could still fit contains one.  From
-    there White simply answers each Black move with its partner.  A SAT solver finds the pairings,
-    and the search deepens one level at a time, trying up to 6 White replies at each step.  (Until
-    8 October 08:17 those 6 could include mirror images of one another, so depths reached before
-    then were searched with fewer distinct replies; e5 is now searched as one run per distinct reply.)  Every proof
-    found is written out as a certificate and re-verified by an independent checker that shares no
-    code with the search.  The checker also accepts two shortcuts: a Black move in no live Snaky
+    The proof is a certificate of <span id="nodes">3,650,251</span> nodes, one White strategy tree
+    for each of Black's 15 first moves up to the board's symmetries.  Every line of every tree ends
+    in a <i>pairing</i>: disjoint pairs of empty cells such that every Snaky that could still fit
+    contains one, so White answers each Black move with its partner.  The certificate is accepted
+    by an independent checker that shares no code with the search, and checked in Lean as
+    <code>Snaky.snaky_loses_9x9</code> by a checker proved sound (the run uses
+    <code>native_decide</code>; see the note).  It is the
+    <a href="https://github.com/gotrevor/snaky-15x15/releases/tag/9x9-certs"><code>9x9-certs</code> release</a>.
+  </p>
+  <p>
+    This board plays that certificate, nothing else: White's every answer comes from its tree, from
+    its pairing, or from the checker's two shortcuts (a Black move in no Snaky that can still fit
     needs no special answer, and a move that a symmetry of the position maps onto an answered one
-    reuses that answer.  None of these certificates is in Lean yet.
-  </p>
-  <p>
-    So far every proved first move is answered at the centre, e5.  The open ones are the interior
-    moves, where Black can build a long line along a row; those searches need to go much deeper.
+    reuses that answer).  The page loads the part of the tree your game reaches as you play.
   </p>
   <p class="byline">
-    [ Page, search and proofs machine-produced by Claude (Anthropic) at Trevor Morris's direction.
-    The snapshot is refreshed by hand while the search runs. ]
+    [ Page, search and proofs machine-produced by Claude (Anthropic) at Trevor Morris's direction. ]
   </p>
 </section>
 

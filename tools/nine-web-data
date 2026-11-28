@@ -1,0 +1,174 @@
+#!/usr/bin/env -S uv run --quiet python3
+"""Turn the published 9 x 9 White certificate (release 9x9-certs) into the data the 9 x 9 page
+plays: per Black first move, its tree split into small text shards the browser fetches as the game
+goes down the tree, so a game loads a few hundred KB, not the 3.65M-node certificate.
+
+Input: the root certificate release-9x9/snaky-9x9.json from snaky-9x9-certs.tar, which cites one
+White certificate per first move (sha256 checked here, as checker/check.py checks them).  The
+root's own sha256 is pinned below, so the page can only be built from the published release.
+
+Output (OUT_DIR):
+  index.json        {"format": "snaky-9x9-web-v1", rows, cols, root_sha256, nodes, moves: [
+                       {cell, reply, file, sha256, nodes, height, root, starts, dir}, ...]}
+  <cell>/<k>.txt    shard k of that first move's tree: nodes starts[k] .. starts[k+1]-1, one a line
+
+A first move's nodes are renumbered so each shard is a contiguous range: shards are cut
+breadth-first from a shard root, up to about --shard-bytes each, and the nodes left on the
+frontier root new shards.  A path down the tree therefore crosses a shard every couple of levels.
+Node lines are snaky-white-cert-txt-v1's (web/nine.js), plus each child's height:
+  pave    "p" followed by the pairs, two cells each, cell i written chr(40 + i)
+  moves   "m" followed by space-separated groups: Black cell, White cell ("!" = pass),
+          child in hex, ".", the child's height in decimal
+Height: the most Black moves the tree can still need before every line reaches a pairing (0 at a
+pairing), so the page's hints need no subtree.  Only nodes reachable from the root are written.
+
+usage: tools/nine-web-data ROOT.json OUT_DIR [--shard-bytes N] [--any-root]
+"""
+import argparse
+import collections
+import gzip
+import hashlib
+import json
+import os
+import shutil
+
+# sha256 of release-9x9/snaky-9x9.json in snaky-9x9-certs.tar (release 9x9-certs, tar sha256
+# 1b9a126cf2e5d93423302d214818ae83afb5e2efc9d9da2cb33d9ad93a1bbe29).
+ROOT_SHA256 = "146249f336464cc786b8c4808208bad2d27ab0b47304d365150798f63704b152"
+COLS = "abcdefghijklmnopqrstuvwxyz"
+
+
+def die(msg):
+    raise SystemExit(f"nine-web-data: {msg}")
+
+
+def label(cols, i):
+    return COLS[i % cols] + str(i // cols + 1)
+
+
+def ch(i):
+    return chr(40 + i)
+
+
+def load_cited(base, node):
+    path = os.path.join(base, node["cite"])
+    raw = open(path, "rb").read()
+    if hashlib.sha256(raw).hexdigest() != node["sha256"]:
+        die(f"sha256 mismatch for {path}")
+    text = gzip.decompress(raw).decode() if path.endswith(".gz") else raw.decode()
+    return json.loads(text), node["sha256"]
+
+
+def heights(nodes, root):
+    memo = {}
+    stack = [root]
+    while stack:
+        i = stack[-1]
+        if i in memo:
+            stack.pop()
+            continue
+        kids = [c for _, _, c in nodes[i].get("moves", [])]
+        todo = [c for c in kids if c not in memo]
+        if todo:
+            stack += todo
+            continue
+        memo[i] = max((1 + memo[c] for c in kids), default=0)
+        stack.pop()
+    return memo
+
+
+def shard(nodes, root, cap):
+    """New index per reachable node (shards contiguous) and the shard start indices."""
+    est = lambda n: 2 + (2 * len(n["pave"]) if "pave" in n else 12 * len(n["moves"]))
+    new, starts, roots = {}, [], collections.deque([root])
+    while roots:
+        if roots[0] in new:
+            roots.popleft()
+            continue
+        starts.append(len(new))
+        size, q = 0, collections.deque()
+        while size < cap:
+            if not q:   # this subtree is done: pack the next pending one into the same shard
+                while roots and roots[0] in new:
+                    roots.popleft()
+                if not roots:
+                    break
+                q.append(roots.popleft())
+            i = q.popleft()
+            if i in new:
+                continue
+            new[i] = len(new)
+            size += est(nodes[i])
+            q.extend(c for _, _, c in nodes[i].get("moves", []) if c not in new)
+        roots.extend(i for i in q if i not in new)
+    return new, starts
+
+
+def encode(n, new, h):
+    if "pave" in n:
+        return "p" + "".join(ch(a) + ch(b) for a, b in n["pave"])
+    return "m" + " ".join(ch(b) + ("!" if w is None else ch(w)) + format(new[c], "x") + "." + str(h[c])
+                          for b, w, c in n["moves"])
+
+
+def convert(cert, out, cap):
+    nodes, root = cert["nodes"], cert["root"]
+    for n in nodes:
+        if "pave" not in n and "moves" not in n:
+            die(f"unsupported node {sorted(n)} (only pave and moves)")
+    h = heights(nodes, root)
+    new, starts = shard(nodes, root, cap)
+    order = sorted(new, key=new.get)
+    os.makedirs(out)
+    for k, s in enumerate(starts):
+        e = starts[k + 1] if k + 1 < len(starts) else len(order)
+        with open(os.path.join(out, f"{k}.txt"), "w") as f:
+            f.write("".join(encode(nodes[i], new, h) + "\n" for i in order[s:e]))
+    return {"root": new[root], "height": h[root], "starts": starts, "reachable": len(order)}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("root", help="release-9x9/snaky-9x9.json")
+    ap.add_argument("out")
+    ap.add_argument("--shard-bytes", type=int, default=96 * 1024)
+    ap.add_argument("--any-root", action="store_true", help="skip the root pin (tests)")
+    args = ap.parse_args()
+    raw = open(args.root, "rb").read()
+    digest = hashlib.sha256(raw).hexdigest()
+    if not args.any_root and digest != ROOT_SHA256:
+        die(f"{args.root} is not the published 9 x 9 root (sha256 {digest})")
+    top = json.loads(raw)
+    if top.get("format") != "snaky-cert-v1" or top.get("claim") != "white" or top["black"] or top["white"]:
+        die("expected a White certificate from the empty board")
+    R, C = top["rows"], top["cols"]
+    base = os.path.dirname(os.path.abspath(args.root))
+    rootnode = top["nodes"][top["root"]]
+    if os.path.isdir(args.out):
+        shutil.rmtree(args.out)
+    os.makedirs(args.out)
+    moves, total = [], 0
+    for b, w, child in rootnode["moves"]:
+        cited = top["nodes"][child]
+        if "cite" not in cited:
+            die(f"first move {label(C, b)}: expected a cited certificate")
+        cert, sha = load_cited(base, cited)
+        if (cert.get("claim"), cert["rows"], cert["cols"], cert["black"], cert["white"]) != ("white", R, C, [b], [w]):
+            die(f"{cited['cite']}: does not start from Black {label(C, b)}, White {label(C, w)}")
+        if sorted(map(tuple, cert["shape"])) != sorted(map(tuple, top["shape"])):
+            die(f"{cited['cite']}: different shape")
+        cell = label(C, b)
+        info = convert(cert, os.path.join(args.out, cell), args.shard_bytes)
+        moves.append({"cell": cell, "reply": label(C, w), "file": cited["cite"], "sha256": sha,
+                      "nodes": len(cert["nodes"]), "dir": cell, **info})
+        total += len(cert["nodes"])
+        print(f"{cell}: {len(cert['nodes'])} nodes, height {info['height']}, {len(info['starts'])} shards")
+    index = {"format": "snaky-9x9-web-v1", "rows": R, "cols": C, "shape": top["shape"],
+             "root_sha256": digest, "nodes": total, "moves": moves}
+    with open(os.path.join(args.out, "index.json"), "w") as f:
+        json.dump(index, f, separators=(",", ":"))
+    print(f"wrote {args.out}: {len(moves)} first moves, {total} nodes")
+
+
+if __name__ == "__main__":
+    main()

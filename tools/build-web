@@ -5,15 +5,17 @@ The result is plain static files (no server code); upload the directory anywhere
 `wrangler pages deploy build/web --project-name snaky`.  For snaky.gotrevor.org use tools/deploy-web,
 which refuses to deploy anything but a clean origin/main.
 
-The 9 x 9 page (9x9.html) reads a snapshot of the search from 9x9/: progress.json plus one
-certificate per proved first move.  The search runs elsewhere and its exporter writes that
-directory; pass it with --nine.  Without it the page says no snapshot is published.
+The 9 x 9 page (9x9.html) plays White's certificate from 9x9/: index.json plus each first move's
+tree in shards, written by tools/nine-web-data from the published release.  Pass --nine DIR with
+DIR the release-9x9/ directory of snaky-9x9-certs.tar (release 9x9-certs: snaky-9x9.json and the 15
+cited .json.gz files; converted here, about a minute), or a directory nine-web-data already wrote
+(it has index.json; copied as is).  Without --nine the page says the data is not published.
 
 Every script, stylesheet and module import is referenced as NAME?v=<sha256 prefix of its built
 content>: the host caches .js and .css for hours but revalidates the HTML, so a stale script
 alongside a fresh page (the phone saw the new 9 x 9 page run the old script) cannot happen.
 
-usage: tools/build-web [OUT_DIR] [--nine SNAPSHOT_DIR]      (default OUT_DIR build/web)
+usage: tools/build-web [OUT_DIR] [--nine DIR]      (default OUT_DIR build/web)
 """
 import argparse
 import hashlib
@@ -21,6 +23,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = ["index.html", "style.css", "app.js", "engine.js", "9x9.html", "nine-app.js", "nine.js", "17x17.html"]
@@ -40,7 +44,7 @@ def stamp(text, versions):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out", nargs="?", default=os.path.join(HERE, "build", "web"))
-    ap.add_argument("--nine", help="9 x 9 snapshot directory (progress.json + cert-*.txt)")
+    ap.add_argument("--nine", help="9 x 9 data: release-9x9/ (snaky-9x9.json + cited files), or nine-web-data output")
     args = ap.parse_args()
     out = args.out
     os.makedirs(out, exist_ok=True)
@@ -56,15 +60,19 @@ def main():
     shutil.copyfile(os.path.join(HERE, "third_party", "sieben", "cards-17x17.txt"), os.path.join(out, "cards-17x17.txt"))
     wrote = FILES + ["cards.txt", "cards-17x17.txt"]
     if args.nine:
-        snap = json.load(open(os.path.join(args.nine, "progress.json")))
         dest = os.path.join(out, "9x9")
         if os.path.isdir(dest):
             shutil.rmtree(dest)
-        os.makedirs(dest)
-        names = ["progress.json"] + [m[k] for m in snap["moves"] for k in ("cert", "report") if m.get(k)]
-        for name in names:
-            shutil.copyfile(os.path.join(args.nine, name), os.path.join(dest, name))
-        wrote.append(f"9x9/ ({len(names)} files)")
+        if os.path.exists(os.path.join(args.nine, "index.json")):
+            shutil.copytree(args.nine, dest)
+        elif os.path.exists(os.path.join(args.nine, "snaky-9x9.json")):
+            subprocess.run([sys.executable, os.path.join(HERE, "tools", "nine-web-data"),
+                            os.path.join(args.nine, "snaky-9x9.json"), dest], check=True)
+        else:
+            sys.exit(f"--nine {args.nine}: neither snaky-9x9.json (the release) nor index.json")
+        index = json.load(open(os.path.join(dest, "index.json")))
+        files = sum(len(fs) for _, _, fs in os.walk(dest))
+        wrote.append(f"9x9/ ({len(index['moves'])} first moves, {index['nodes']} nodes, {files} files)")
     print(f"wrote {out}: {', '.join(wrote)}")
 
 

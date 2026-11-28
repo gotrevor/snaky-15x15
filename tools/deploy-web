@@ -6,7 +6,7 @@ whatever main has added since (2026-10-08: a deploy from a pre-merge 9 x 9 branc
 the 17 x 17 page went live, took the page and its link down).  This script fetches, then
 refuses unless the tree is clean and HEAD equals origin/main.
 
-usage: tools/deploy-web --nine SNAPSHOT_DIR      (e.g. ~/src/snaky/probes/results/web9)
+usage: tools/deploy-web --nine DIR      (DIR: release-9x9/ from snaky-9x9-certs.tar; see build-web)
 """
 import argparse
 import os
@@ -22,7 +22,7 @@ def git(*args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--nine", required=True, help="9 x 9 snapshot directory (progress.json + certs)")
+    ap.add_argument("--nine", required=True, help="9 x 9 data: release-9x9/ from snaky-9x9-certs.tar (see tools/build-web)")
     args = ap.parse_args()
     git("fetch", "-q", "origin", "main")
     head, main_ = git("rev-parse", "HEAD"), git("rev-parse", "origin/main")
