@@ -11,7 +11,7 @@ import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseCert, getNode, symmetries, repOf, height, Play, ShardedCert, cellOf } from '../nine.js';
+import { parseCert, getNode, symmetries, repOf, height, Play, ShardedCert, cellOf, pairLayout } from '../nine.js';
 import { parseLabel, EMPTY, BLACK, WHITE } from '../engine.js';
 
 const load = (n) => readFileSync(fileURLToPath(new URL(`fixtures/snaky-${n}.txt`, import.meta.url)), 'utf8');
@@ -332,6 +332,71 @@ test('nine-web-data: refuses a root that is not the published 9 x 9 one', () => 
   writeFileSync(join(dir, 'root.json'), '{}');
   assert.throws(() => execFileSync('python3', [join(ROOT, 'tools/nine-web-data'), join(dir, 'root.json'), join(dir, 'out')],
     { stdio: 'pipe' }), /not the published 9 x 9 root/);
+});
+
+// The page's drawing of a pairing: collinear pairs that overlap (here e9-g9 inside f9-i9's span, and
+// a5-a8 around a7-a9, as on the 9 x 9 page) must bow apart and differ in colour; a pair that
+// crosses no cell centre stays straight.
+test('pairLayout: overlapping collinear pairs get different bows and colours', () => {
+  const P = (s) => parseLabel(9, s);
+  const pairs = [['e9', 'g9'], ['f9', 'i9'], ['a5', 'a8'], ['a7', 'a9'], ['b9', 'c9'], ['b8', 'd9'], ['c1', 'e3']].map(([a, b]) => [P(a), P(b)]);
+  const L = pairLayout(9, 9, pairs);
+  const by = (a, b) => L.find((x) => x.a === P(a) && x.b === P(b));
+  for (const [s, t] of [[['e9', 'g9'], ['f9', 'i9']], [['a5', 'a8'], ['a7', 'a9']]]) {
+    const u = by(...s), v = by(...t);
+    assert.ok(u.bow && v.bow, 'spanning pairs bow');
+    // Same direction a->b in both, so the bows are comparable as signs.
+    assert.notEqual(Math.sign(u.bow), Math.sign(v.bow));
+    assert.notEqual(u.colour, v.colour);
+  }
+  assert.equal(by('b9', 'c9').bow, 0);
+  assert.equal(by('b8', 'd9').bow, 0);
+  assert.ok(by('c1', 'e3').bow, 'a diagonal over d2 bows');
+  // On a lone row the first bow points toward the board's middle (down, from row 9).
+  const [lone] = pairLayout(9, 9, [[P('c9'), P('e9')]]);
+  assert.equal(lone.bow, -1);
+  for (const x of L) assert.ok(x.colour >= 0 && x.colour < 5);
+});
+
+// Random disjoint pairs along rows, columns and diagonals (the 6 x 6 and 7 x 7 pairings have no
+// overlapping pairs to test): overlapping pairs never share a bow, and share a colour only when
+// one of them overlaps more pairs than the palette has colours.
+test('pairLayout: no two overlapping pairs share a bow or colour, random 9 x 9 pairings', () => {
+  const pt = (c) => [c % 9, Math.floor(c / 9)];
+  const cr = (u, w) => u[0] * w[1] - u[1] * w[0];
+  let overlaps = 0;
+  for (let s = 0; s < 300; s++) {
+    const rand = rng(s);
+    const used = new Set(), pairs = [];
+    for (let k = 0; k < 200 && pairs.length < 30; k++) {
+      const a = Math.floor(rand() * 81), [x, y] = pt(a);
+      const [dx, dy] = [[1, 0], [0, 1], [1, 1], [1, -1]][Math.floor(rand() * 4)];
+      const n = 1 + Math.floor(rand() * 4), bx = x + n * dx, by = y + n * dy;
+      if (bx > 8 || by < 0 || by > 8) continue;
+      const b = by * 9 + bx;
+      if (used.has(a) || used.has(b)) continue;
+      used.add(a); used.add(b); pairs.push([a, b]);
+    }
+    const L = pairLayout(9, 9, pairs);
+    const found = [], deg = L.map(() => 0);
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const [a1, a2] = [pt(L[i].a), pt(L[i].b)], [b1, b2] = [pt(L[j].a), pt(L[j].b)];
+      const d = [a2[0] - a1[0], a2[1] - a1[1]];
+      if (cr(d, [b2[0] - b1[0], b2[1] - b1[1]]) || cr(d, [b1[0] - a1[0], b1[1] - a1[1]])) continue;
+      const t = (q) => (q[0] - a1[0]) * d[0] + (q[1] - a1[1]) * d[1];
+      if (Math.max(0, Math.min(t(b1), t(b2))) >= Math.min(d[0] ** 2 + d[1] ** 2, Math.max(t(b1), t(b2)))) continue;
+      overlaps++;
+      deg[i]++; deg[j]++;
+      const same = t(b2) > t(b1) ? 1 : -1;
+      assert.notEqual(L[i].bow, same * L[j].bow, 'overlapping pairs share a bow');
+      found.push([i, j]);
+    }
+    // The palette has 5 colours: a pair overlapping 4 or fewer others always gets its own.
+    for (const [i, j] of found) {
+      if (deg[i] < 5 && deg[j] < 5) assert.notEqual(L[i].colour, L[j].colour, 'overlapping pairs share a colour');
+    }
+  }
+  assert.ok(overlaps > 100, `only ${overlaps} overlapping pairs`);
 });
 
 // The real 9 x 9 data, when nine-web-data's output is at hand (it is not in this repo):
