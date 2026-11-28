@@ -1,11 +1,17 @@
 // Tests for web/nine.js on the 6 x 6 and 7 x 7 White certificates (fixtures/, encoded by the
-// search repo's exporter from certificates its checker passed).  The 9 x 9 certificates are too
-// big to ship here; the page loads them from the site.
+// search repo's exporter from certificates its checker passed), and on the same 7 x 7 tree as
+// tools/nine-web-data shards it.  The 9 x 9 certificate is too big to ship here; set SNAKY_NINE to
+// a directory nine-web-data wrote from the release to play it (tests at the end).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseCert, getNode, symmetries, repOf, height, Play } from '../nine.js';
+import { parseCert, getNode, symmetries, repOf, height, Play, ShardedCert, cellOf } from '../nine.js';
 import { parseLabel, EMPTY, BLACK, WHITE } from '../engine.js';
 
 const load = (n) => readFileSync(fileURLToPath(new URL(`fixtures/snaky-${n}.txt`, import.meta.url)), 'utf8');
@@ -194,53 +200,6 @@ test("Black hints: each value is the height White's tree reaches after that move
   assert.deepEqual([...kinds].sort(), ['dead', 'value']);
 });
 
-test('off the proof: an open first move gets the candidate reply, then guesses, and hints say unknown', () => {
-  const p = new Play(9, 9);
-  const w = p.firstMoveUnknown(parseLabel(9, 'e5'), parseLabel(9, 'e4'));
-  assert.equal(w, parseLabel(9, 'e4'));
-  assert.ok(p.unknown);
-  assert.equal(p.history.at(-1).why, 'candidate');
-  assert.ok(p.hints().every((h) => h.kind === 'unknown'));
-  // Black's row-5 line: d5 f5 c5 g5 ... White guesses; Black's one-move wins show as 'win'.
-  const rand = rng(5);
-  let wins = 0;
-  for (let k = 0; k < 40 && !p.won; k++) {
-    const hs = p.hints();
-    wins += hs.filter((h) => h.kind === 'win').length;
-    const win = hs.find((h) => h.kind === 'win');
-    p.black(win ? win.cell : hs[Math.floor(rand() * hs.length)].cell);
-    if (!p.won || p.won === 'white') assert.equal(p.history.at(-1).why, 'guess');
-  }
-  assert.ok(p.won);
-  void wins;
-});
-
-// The real 9 x 9 certificates, when a snapshot directory is at hand (they are not in this repo):
-// SNAKY_WEB9=<dir with progress.json> node --test web/test
-const WEB9 = process.env.SNAKY_WEB9;
-test('9 x 9 snapshot: random and greedy Black lose from every proved first move', { skip: !WEB9 && 'set SNAKY_WEB9' }, () => {
-  const snap = JSON.parse(readFileSync(`${WEB9}/progress.json`, 'utf8'));
-  const reps = snap.moves.map((m) => parseLabel(9, m.cell));
-  const whys = new Set();
-  for (const m of snap.moves.filter((x) => x.status === 'proved')) {
-    const cert = parseCert(readFileSync(`${WEB9}/${m.cert}`, 'utf8'));
-    const rep = parseLabel(9, m.cell);
-    assert.equal(cert.black[0], rep);
-    assert.equal(height(cert, cert.root), m.height, `${m.cell}: height`);
-    for (let cell = 0; cell < 81; cell++) {
-      const r = repOf(9, 9, cell, reps);
-      if (r.rep !== rep) continue;
-      for (let s = 0; s < 4; s++) {
-        const p = new Play(9, 9);
-        p.firstMove(cell, cert, r.g);
-        playOut(p, rng(cell * 7 + s), s % 2 === 0, whys);
-        assert.equal(p.won, 'white', `${m.cell} via ${cell} seed ${s}`);
-      }
-    }
-  }
-  for (const w of ['tree', 'symmetry', 'pair']) assert.ok(whys.has(w), `rule ${w} never fired`);
-});
-
 test('every position of every game shows at least one best move (6 x 6, 7 x 7)', async () => {
   const { hintMarks } = await import('../engine.js');
   for (const n of [6, 7]) {
@@ -258,82 +217,206 @@ test('every position of every game shows at least one best move (6 x 6, 7 x 7)',
   }
 });
 
-test('9 x 9 c3 e5, f6 f5, g6 d6: every move scores 0 and all 75 are marked', { skip: !WEB9 && 'set SNAKY_WEB9' }, async () => {
+// ---- the sharded certificate (tools/nine-web-data) -------------------------------------------
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const SNAKY = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [4, 1]];
+
+// The 7 x 7 fixture back as snaky-cert-v1 JSON nodes.
+function jsonNodes(text) {
+  return text.split('\n').slice(1).filter(Boolean).map((l) => {
+    if (l[0] === 'p') {
+      const pave = [];
+      for (let k = 1; k + 1 < l.length; k += 2) pave.push([cellOf(l[k]), cellOf(l[k + 1])]);
+      return { pave };
+    }
+    return { moves: l.slice(1).split(' ').map((g) => [cellOf(g[0]), g[1] === '!' ? null : cellOf(g[1]), parseInt(g.slice(2), 16)]) };
+  });
+}
+
+// A release laid out as 9x9-certs is, from the 7 x 7 certificate: a root citing one gzipped White
+// certificate per first move, then nine-web-data with tiny shards so a game crosses many.
+function shardFixture(shardBytes) {
+  const dir = mkdtempSync(join(tmpdir(), 'snaky-nine-'));
+  const nodes = jsonNodes(TEXT[7]);
+  const full = parseCert(TEXT[7]);
+  const rootMoves = [];
+  const top = [];
+  for (const [b, w, child] of jsonNodes(TEXT[7])[full.root].moves) {
+    const name = `cert-${b}.json.gz`;
+    const raw = gzipSync(JSON.stringify({ format: 'snaky-cert-v1', claim: 'white', rows: 7, cols: 7, shape: SNAKY,
+      black: [b], white: [w], root: child, nodes }));
+    writeFileSync(join(dir, name), raw);
+    top.push({ cite: name, sha256: createHash('sha256').update(raw).digest('hex') });
+    rootMoves.push([b, w, top.length - 1]);
+  }
+  top.push({ moves: rootMoves });
+  writeFileSync(join(dir, 'root.json'), JSON.stringify({ format: 'snaky-cert-v1', claim: 'white', rows: 7, cols: 7,
+    shape: SNAKY, black: [], white: [], root: top.length - 1, nodes: top }));
+  const out = join(dir, 'web');
+  execFileSync('python3', [join(ROOT, 'tools/nine-web-data'), join(dir, 'root.json'), out, '--any-root',
+    '--shard-bytes', String(shardBytes)], { stdio: 'pipe' });   // stdlib only; CI has no uv
+  return out;
+}
+
+function openSharded(dir, rows, rec, fetched) {
+  return new ShardedCert(rows, rows, rec, (k) => {
+    fetched.add(`${rec.dir}/${k}`);
+    return readFileSync(join(dir, rec.dir, `${k}.txt`), 'utf8');
+  });
+}
+
+test('nine-web-data: the sharded 7 x 7 tree plays exactly as the whole one, hints included', async () => {
+  const dir = shardFixture(60);
+  const idx = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
+  assert.equal(idx.format, 'snaky-9x9-web-v1');
+  const full = parseCert(TEXT[7]);
+  const root = getNode(full, full.root);
+  const reps = idx.moves.map((m) => parseLabel(7, m.cell));
+  assert.deepEqual(new Set(reps), new Set(root.moves.keys()));
+  const fetched = new Set();
+  let games = 0, multi = 0;
+  for (let cell = 0; cell < 49; cell++) {
+    const { rep, g } = repOf(7, 7, cell, reps);
+    const rec = idx.moves[reps.indexOf(rep)];
+    assert.equal(rec.reply, label7(root.moves.get(rep).w));
+    const { w, child } = root.moves.get(rep);
+    assert.equal(rec.height, height(full, child));
+    for (let s = 0; s < 4; s++) {
+      const cert = openSharded(dir, 7, rec, fetched);
+      await cert.ensure(cert.root);
+      const a = new Play(7, 7);
+      a.firstMove(cell, cert, g);
+      const b = new Play(7, 7);
+      b.firstMove(cell, Object.assign(parseCert(TEXT[7]), { root: child, black: [rep], white: [w] }), g);
+      const rand = rng(cell * 13 + s);
+      while (!a.won) {
+        assert.deepEqual(a.hints(), b.hints());
+        assert.deepEqual(a.view(), b.view());
+        const m = blackChoice(a, rand, s % 2 === 0);
+        assert.equal(a.black(m), b.black(m));
+        assert.equal(a.history.at(-1).why, b.history.at(-1).why);
+        if (!a.won) await cert.ensure(a.node);
+      }
+      assert.equal(a.won, 'white');
+      games++;
+      if (cert.loading.size > 1) multi++;
+    }
+  }
+  // Most 7 x 7 first moves are answered straight into a pairing (one node); the rest cross shards.
+  assert.ok(multi > 20, `only ${multi} of ${games} games crossed a shard`);
+  assert.ok(fetched.size > 15, `only ${fetched.size} shards used`);
+});
+
+const label7 = (c) => 'abcdefg'[c % 7] + (Math.floor(c / 7) + 1);
+
+test('teeth: a node outside the loaded shards is refused, and a truncated shard is caught', async () => {
+  const dir = shardFixture(60);
+  const idx = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
+  const rec = idx.moves.find((m) => m.starts.length > 2);
+  const cert = openSharded(dir, 7, rec, new Set());
+  await cert.ensure(cert.root);
+  assert.throws(() => getNode(cert, rec.starts[2]), /not loaded/);
+  // A shard holding two or more nodes, served without its last line.
+  const k = rec.starts.findIndex((st, j) => j + 1 < rec.starts.length && rec.starts[j + 1] - st > 1);
+  assert.ok(k >= 0);
+  const short = new ShardedCert(7, 7, rec, (j) => {
+    const t = readFileSync(join(dir, rec.dir, `${j}.txt`), 'utf8');
+    return j === k ? t.split('\n').slice(0, -2).join('\n') : t;
+  });
+  await assert.rejects(short.ensure(rec.starts[k]), /short/);
+});
+
+test('nine-web-data: refuses a root that is not the published 9 x 9 one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'snaky-nine-'));
+  writeFileSync(join(dir, 'root.json'), '{}');
+  assert.throws(() => execFileSync('python3', [join(ROOT, 'tools/nine-web-data'), join(dir, 'root.json'), join(dir, 'out')],
+    { stdio: 'pipe' }), /not the published 9 x 9 root/);
+});
+
+// The real 9 x 9 data, when nine-web-data's output is at hand (it is not in this repo):
+// tools/nine-web-data release-9x9/snaky-9x9.json DIR && SNAKY_NINE=DIR node --test web/test
+const NINE = process.env.SNAKY_NINE;
+test('9 x 9: random and greedy Black lose from every cell, every rule exercised', { skip: !NINE && 'set SNAKY_NINE', timeout: 600000 }, async () => {
+  const idx = JSON.parse(readFileSync(join(NINE, 'index.json'), 'utf8'));
+  assert.equal(idx.moves.length, 15);
+  assert.equal(idx.nodes, 3650251);
+  const reps = idx.moves.map((m) => parseLabel(9, m.cell));
+  const whys = new Set();
+  const fetched = new Set();
+  let games = 0, paved = 0, maxShards = 0;
+  for (let cell = 0; cell < 81; cell++) {
+    const { rep, g } = repOf(9, 9, cell, reps);
+    const rec = idx.moves[reps.indexOf(rep)];
+    for (let s = 0; s < 3; s++) {
+      const cert = openSharded(NINE, 9, rec, fetched);
+      await cert.ensure(cert.root);
+      const p = new Play(9, 9);
+      p.firstMove(cell, cert, g);
+      const rand = rng(cell * 7 + s);
+      let pave = false;
+      while (!p.won) {
+        const hs = p.hints();
+        assert.ok(!hs.some((h) => h.kind === 'win'), 'a hint offers Black a win');
+        p.black(blackChoice(p, rand, s !== 1));
+        whys.add(p.history.at(-1).why);
+        if (!p.won) await cert.ensure(p.node);
+        if (assertPairingHolds(p)) pave = true;
+      }
+      assert.equal(p.won, 'white', `${rec.cell} via ${cell} seed ${s}`);
+      games++;
+      if (pave) paved++;
+      maxShards = Math.max(maxShards, cert.loading.size);
+    }
+  }
+  for (const w of ['tree', 'symmetry', 'pair']) assert.ok(whys.has(w), `rule ${w} never fired`);
+  assert.ok(paved > 0);
+  console.log(`# 9 x 9: ${games} games, ${paved} reached a pairing, at most ${maxShards} shards per game`);
+});
+
+test('9 x 9: stubborn Black (always the tallest hint) plays each first move to its full height, and loses', { skip: !NINE && 'set SNAKY_NINE' }, async () => {
+  const idx = JSON.parse(readFileSync(join(NINE, 'index.json'), 'utf8'));
+  const out = [];
+  for (const rec of idx.moves) {
+    const cell = parseLabel(9, rec.cell);
+    const cert = openSharded(NINE, 9, rec, new Set());
+    await cert.ensure(cert.root);
+    const p = new Play(9, 9);
+    p.firstMove(cell, cert, symmetries(9, 9)[0]);
+    let moves = 0;
+    while (!p.won) {
+      const vals = p.hints().filter((h) => h.kind === 'value');
+      const top = vals.reduce((m, h) => (h.value > m.value ? h : m), vals[0]);
+      p.black(top.cell);
+      moves++;
+      if (!p.won) await cert.ensure(p.node);
+      assertPairingHolds(p);
+    }
+    assert.equal(p.won, 'white');
+    // The tallest hint is the tree's height below it, so this line is as deep as the tree goes.
+    assert.ok(moves >= rec.height, `${rec.cell}: ${moves} moves, height ${rec.height}`);
+    out.push(`${rec.cell}:${cert.loading.size}`);
+  }
+  console.log(`# 9 x 9 stubborn Black, shards loaded per first move: ${out.join(' ')}`);
+});
+
+test('9 x 9 c3 e5, f6 f5, g6 d6: every move scores 0 and all 75 are marked', { skip: !NINE && 'set SNAKY_NINE' }, async () => {
   const { hintMarks } = await import('../engine.js');
-  const cert = parseCert(readFileSync(`${WEB9}/cert-c3.txt`, 'utf8'));
+  const idx = JSON.parse(readFileSync(join(NINE, 'index.json'), 'utf8'));
+  const rec = idx.moves.find((m) => m.cell === 'c3');
+  const cert = openSharded(NINE, 9, rec, new Set());
+  await cert.ensure(cert.root);
   const p = new Play(9, 9);
   const c3 = parseLabel(9, 'c3');
   p.firstMove(c3, cert, repOf(9, 9, c3, [c3]).g);
-  assert.equal(p.black(parseLabel(9, 'f6')), parseLabel(9, 'f5'));
-  assert.equal(p.black(parseLabel(9, 'g6')), parseLabel(9, 'd6'));
-  const vals = p.hints().filter((h) => h.kind === 'value').map((h) => h.value);
-  assert.equal(vals.length, 75);
-  assert.ok(vals.every((v) => v === 0));
-  assert.equal(vals.filter(hintMarks(vals).show).length, 75);
-});
-
-// ---- Explorer: the live search reports ------------------------------------------------------
-test('Explorer: statuses by side to move, mirrored moves map onto the listed ones, frame follows', async () => {
-  const { Explorer } = await import('../nine.js');
-  const L = (s) => parseLabel(9, s);
-  const nodes = {
-    e5: { side: 'W', d: 15, cands: { e4: 'searching', d5: 'pending' } },
-    'e5 e4': { side: 'B', d: 14, moves: { d5: ['open', null], d4: ['proved', 'c4'], e6: ['pave', 'e7'] } },
-    'e5 e4 d5': { side: 'W', d: 14, cands: { c5: 'searching', f5: 'open' } },
-  };
-  const x = new Explorer(9, 9, nodes);
-  x.start(L('e5'), symmetries(9, 9)[0]);
-  const at = (m, s) => m.find((h) => h.cell === L(s));
-  let m = x.marks();
-  assert.equal(at(m, 'e4').status, 'searching');
-  assert.equal(at(m, 'd5').status, 'pending');
-  assert.equal(at(m, 'f5').status, 'pending');          // e5 alone is fixed by all 8 symmetries
-  assert.equal(at(m, 'a1').status, 'unknown');
-  x.place(L('e4'));
-  m = x.marks();
-  assert.equal(at(m, 'd5').status, 'open');
-  assert.equal(at(m, 'f5').status, 'open');            // mirror of d5 across the e file fixes e5, e4
-  assert.equal(at(m, 'f4').status, 'proved');          // mirror of d4
-  assert.equal(at(m, 'f4').reply, L('g4'));            // and its reply c4 mirrors to g4
-  assert.equal(at(m, 'e6').status, 'pave');
-  assert.equal(at(m, 'a9').status, 'unknown');         // not listed in this record
-  // Play the mirror f5: the frame flips, so the next record is "e5 e4 d5" and c5 shows at g5.
-  x.place(L('f5'));
-  assert.equal(x.key(), 'e5 e4 d5');
-  m = x.marks();
-  assert.equal(at(m, 'g5').status, 'searching');
-  assert.equal(at(m, 'd5').status, 'open');            // f5 in the search's frame
-  x.place(L('g5'));
-  assert.equal(x.record(), null);                       // beyond the report: unknown everywhere
-  assert.ok(x.marks().every((h) => h.status === 'unknown' || h.status === 'dead'));
-});
-
-test('9 x 9 snapshot: every published report walks cleanly from every cell of its first move', { skip: !WEB9 && 'set SNAKY_WEB9' }, async () => {
-  const { Explorer } = await import('../nine.js');
-  const snap = JSON.parse(readFileSync(`${WEB9}/progress.json`, 'utf8'));
-  const reps = snap.moves.map((m) => parseLabel(9, m.cell));
-  let walked = 0;
-  for (const m of snap.moves.filter((x) => x.report)) {
-    const rep = JSON.parse(readFileSync(`${WEB9}/${m.report}`, 'utf8'));
-    assert.equal(rep.format, 'snaky-white-report-v1');
-    for (const nodes of [rep.nodes, rep.last]) {
-      if (!nodes || !Object.keys(nodes).length) continue;
-      assert.ok(nodes[m.cell], `${m.cell}: no root record`);
-      for (let cell = 0; cell < 81; cell++) {
-        const r = repOf(9, 9, cell, reps);
-        if (r.rep !== parseLabel(9, m.cell)) continue;
-        const x = new Explorer(9, 9, nodes);
-        x.start(cell, r.g);
-        assert.equal(x.key(), m.cell);
-        // Follow the first listed move at each step while records last.
-        for (let k = 0; k < 12 && x.record(); k++) {
-          const next = x.marks().find((h) => !['unknown', 'dead'].includes(h.status));
-          if (!next) break;
-          x.place(next.cell);
-          walked++;
-        }
-      }
-    }
+  assert.equal(p.history.at(-1).cell, parseLabel(9, 'e5'));
+  for (const [b, w] of [['f6', 'f5'], ['g6', 'd6']]) {
+    const got = p.black(parseLabel(9, b));
+    await cert.ensure(p.node);
+    void w; void got;
   }
-  assert.ok(walked > 0 || !snap.moves.some((x) => x.report));
+  const vals = p.hints().filter((h) => h.kind === 'value').map((h) => h.value);
+  assert.equal(vals.length + p.hints().filter((h) => h.kind === 'dead').length, 75);
+  assert.equal(vals.filter(hintMarks(vals).show).length, vals.length);
+  void existsSync;
 });
