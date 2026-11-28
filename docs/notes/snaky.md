@@ -22,7 +22,7 @@ So Snaky's **board number**, the smallest n with a first-player win on n × n, i
 - Harary asked which polyominoes are "winners" in this game; Snaky is the one hexomino whose status stayed open.  Harary conjectured that Snaky is a winner, "and furthermore that this should be the case for boards of size 15 × 15 and more, at least" (S. Boucher and R. Villemaire, *Quantified Boolean Solving for Achievement Games*, KI 2021, LNAI 12873, pp. 30-43, citing M. Gardner, Mathematical Games, *Scientific American* 240(4), April 1979).  Beck, *Combinatorial Games: Tic-Tac-Toe Theory* (2008), traces the conjecture to a colleague of Harary who won every game on that board as first player (as cited in S. Boucher, PhD thesis, UQAM, January 2026, §7, which still lists Snaky's status as open).
 - Halupczok and Schlage-Puchta, *Achieving Snaky* (Integers 7, 2007), proved that Snaky loses on 8 × 8, wins in three dimensions, and wins on the plane with one extra Black stone (handicap 1).
 - OpenAI, *Snaky in 21 Maker moves* (2026): Maker wins on the plane within 21 moves, and on 17 × 17 (paper corollary; checked here in Lean via Sieben's 20-move sequence, [snaky-17x17.md](snaky-17x17.md)).
-- V. Mayer-Eichberger and A. Saffidine, *Positional Games and QBF: The Corrective Encoding* (SAT 2020; arXiv 2005.05098), posed 9 × 9 as a challenge for solvers; settled in [snaky-9x9.md](snaky-9x9.md).
+- Diptarama, R. Yoshinaka and A. Shinohara, *QBF Encoding of Generalized Tic-Tac-Toe* (QBF Workshop 2016, CEUR-WS Vol-1719, pp. 14-26), posed 9 × 9 as an open problem for QBF solvers, and V. Mayer-Eichberger and A. Saffidine, *Positional Games and QBF: The Corrective Encoding* (SAT 2020; arXiv 2005.05098), restated it as a challenge; settled in [snaky-9x9.md](snaky-9x9.md).
 
 ## Open
 

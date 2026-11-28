@@ -4,7 +4,7 @@
 
 **Result.**  In the Maker-Breaker achievement game for Snaky on the empty 9 × 9 board, with Maker moving first, **Breaker wins**: White can stop Black from ever owning a copy of Snaky.  Together with Maker's win on 15 × 15 ([snaky-15x15.md](snaky-15x15.md)), Snaky's *board number*, the smallest n with a first-player win on n × n, is **between 10 and 15**.
 
-Deciding 9 × 9 was posed as a challenge for solvers by V. Mayer-Eichberger and A. Saffidine (*Positional Games and QBF: The Corrective Encoding*, SAT 2020; arXiv 2005.05098), and S. Boucher's PhD thesis (UQAM, 2026) still lists it as out of reach.  To our knowledge it was open; corrections are welcome.
+Deciding 9 × 9 was posed as an open problem for QBF solvers by Diptarama, R. Yoshinaka and A. Shinohara (*QBF Encoding of Generalized Tic-Tac-Toe*, QBF Workshop 2016, CEUR-WS Vol-1719, pp. 14-26), restated as a challenge by V. Mayer-Eichberger and A. Saffidine (*Positional Games and QBF: The Corrective Encoding*, SAT 2020; arXiv 2005.05098), and S. Boucher's PhD thesis (UQAM, 2026) still lists it as out of reach.  To our knowledge it was open; corrections are welcome.
 
 The evidence is a certificate of 3,650,251 nodes, accepted by an independent checker, and checked in Lean as `Snaky.snaky_loses_9x9` by a checker proved sound (see [In Lean](#in-lean)).
 
@@ -13,8 +13,8 @@ The evidence is a certificate of 3,650,251 nodes, accepted by an independent che
 Snaky is the hexomino {(0,0),(1,0),(2,0),(3,0),(3,1),(4,1)}:
 
 ```
-. . . . X X
-X X X X . .
+. . . X X
+X X X X .
 ```
 
 Two players alternately claim empty cells of the board; Black (Maker) moves first.  Black wins on owning all six cells of some copy of Snaky (any rotation or reflection, inside the board); White (Breaker) only blocks.  If the board fills first, White wins.  This is Harary's achievement game in the weak sense, the one in which Snaky's status was the last open hexomino case.
