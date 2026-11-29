@@ -4,7 +4,7 @@ the heaviest chunk theorems take several GB each, so running all 180 at once can
 
 Peak memory per proof module comes from `docs/kernel-measure.tsv` (tools/measure-kernel) when it
 lists the module, else is estimated from `lean/Snaky/Gen*/modules.json` (cards2lean.py; `Gen` is
-the 15 x 15 card set, `Gen17` the 17 x 17 one)
+the 15 x 15 card set, `Gen17` the 17 x 17 one, `Gen17s18` the 18-move 17 x 17 one)
 as BASE + 2 KB per unit (the probe's cost model), and chunks are built in batches whose estimates
 sum to at most --budget GB (and at most --jobs chunks).  A batch holds only modules whose proof-module
 imports are already built, so Lake never pulls an unbudgeted dependency into a batch (the glue module

@@ -32,6 +32,7 @@ EXE = os.path.join(ROOT, "lean", ".lake", "build", "bin", "cardcheck")
 CONVERT = os.path.join(ROOT, "tools", "cards2txt.py")
 REAL = os.path.join(ROOT, "cert", "snaky-15x15-cards.txt")
 SIEBEN = os.path.join(ROOT, "third_party", "sieben", "cards-17x17.txt")
+SIEBEN18 = os.path.join(ROOT, "third_party", "sieben", "cards-17x17-18.txt")
 
 SHAPE = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [4, 1]]
 P1 = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [4, 1]]
@@ -183,3 +184,24 @@ def test_sieben_17x17_root_height_is_tight(tmp_path):
     # of height 19, so the 20-move bound is the least the cards support.
     assert cardcheck(mutate(tmp_path, SIEBEN, 1 + 1737, "20", "19")) == (
         1, "INVALID: card 1737 not justified (1 cards fail)")
+
+
+@pytest.mark.skipif(not os.path.exists(SIEBEN18), reason="card set missing")
+def test_sieben_17x17_18_set():
+    assert cardcheck(SIEBEN18) == (0, "VALID cards=1973 root=1972 board=17x17")
+
+
+@pytest.mark.skipif(not os.path.exists(SIEBEN18), reason="card set missing")
+def test_sieben_17x17_18_corrupt_card(tmp_path):
+    # Card 0, the most-cited finishing card of the 18-move set (4,608 hints), raised from height 1
+    # to 30: still won, but every card citing it now cites a card that is not lower.
+    rc, out = cardcheck(mutate(tmp_path, SIEBEN18, 1 + 0, "1", "30"))
+    assert rc == 1 and out.startswith("INVALID: card "), out
+
+
+@pytest.mark.skipif(not os.path.exists(SIEBEN18), reason="card set missing")
+def test_sieben_17x17_18_root_height_is_tight(tmp_path):
+    # The root card (1972, the last line) at height 17 instead of 18: one of its hints is a card
+    # of height 17, so the 18-move bound is the least the cards support.
+    assert cardcheck(mutate(tmp_path, SIEBEN18, 1 + 1972, "18", "17")) == (
+        1, "INVALID: card 1972 not justified (1 cards fail)")
