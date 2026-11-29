@@ -1,8 +1,9 @@
 """Teeth for the kernel-checked data path (`tools/cards2lean.py`, `CTree`, `decide +kernel`): the
 hand-worked card set of tests/test_lean_cards.py, emitted as Lean by the generator's own `card`
 function, is accepted by the kernel, and a set with a height that does not drop is rejected.  Plus:
-the committed `lean/Snaky/Gen/` and `lean/Snaky/Gen17/` are exactly what the generator writes from the
-committed card text, and the kernel rejects a 20-move bound lowered to 19.
+the committed `lean/Snaky/Gen/`, `lean/Snaky/Gen17/` and `lean/Snaky/Gen17s18/` are exactly what the
+generator writes from the committed card text, and the kernel rejects the 20- and 18-move bounds
+lowered to 19 and 17.
 
 Needs `cd lean && lake build Snaky.CardsSound` (seconds).
 """
@@ -20,6 +21,7 @@ LEAN = os.path.join(ROOT, "lean")
 GEN = os.path.join(ROOT, "tools", "cards2lean.py")
 CARDS = os.path.join(ROOT, "cert", "snaky-15x15-cards.txt")
 SIEBEN = os.path.join(ROOT, "third_party", "sieben", "cards-17x17.txt")
+SIEBEN18 = os.path.join(ROOT, "third_party", "sieben", "cards-17x17-18.txt")
 
 
 def load_gen():
@@ -76,7 +78,7 @@ def test_kernel_rejects_height_that_does_not_drop(tmp_path):
     assert rc != 0 and "proved that the proposition" in out and "is false" in out, out
 
 
-@pytest.mark.parametrize("cards,name", [(CARDS, "Gen"), (SIEBEN, "Gen17")])
+@pytest.mark.parametrize("cards,name", [(CARDS, "Gen"), (SIEBEN, "Gen17"), (SIEBEN18, "Gen17s18")])
 def test_generated_lean_is_current(tmp_path, cards, name):
     out = tmp_path / "lean"
     subprocess.run([sys.executable, GEN, cards, str(out), f"--name={name}"], check=True,
@@ -111,8 +113,21 @@ example : (Snaky.Gen17.getK 1737).all (fun c => decide (c.h ≤ 19)) = true := b
     assert rc != 0 and "proved that the proposition" in out and "is false" in out, out
 
 
+TREE17S18_OLEAN = os.path.join(LEAN, ".lake", "build", "lib", "lean", "Snaky", "Gen17s18", "Tree.olean")
+
+
+@pytest.mark.skipif(not os.path.exists(TREE17S18_OLEAN), reason="lake build Snaky.Gen17s18.Tree first")
+def test_kernel_rejects_17x17_bound_17(tmp_path):
+    # The 18-move set's root card has height 18, so the bound `CTree.sound_in` needs fails at 17.
+    rc, out = lean_file(tmp_path, """import Snaky.Gen17s18.Tree
+example : (Snaky.Gen17s18.getK 1972).all (fun c => decide (c.h ≤ 17)) = true := by decide +kernel
+""")
+    assert rc != 0 and "proved that the proposition" in out and "is false" in out, out
+
+
 RESULT_OLEAN = os.path.join(LEAN, ".lake", "build", "lib", "lean", "Snaky", "Result.olean")
 RESULT17_OLEAN = os.path.join(LEAN, ".lake", "build", "lib", "lean", "Snaky", "Result17.olean")
+RESULT17S18_OLEAN = os.path.join(LEAN, ".lake", "build", "lib", "lean", "Snaky", "Result17s18.olean")
 STANDARD = "[propext, Classical.choice, Quot.sound]"
 
 
@@ -133,3 +148,9 @@ def test_headline_axioms_17x17(tmp_path):
         f"#print axioms Snaky.{n}\n" for n in names))
     assert rc == 0 and out.strip().splitlines() == [
         f"'Snaky.{n}' depends on axioms: {STANDARD}" for n in names], out
+
+
+@pytest.mark.skipif(not os.path.exists(RESULT17S18_OLEAN), reason="tools/build-kernel first")
+def test_headline_axioms_17x17_in_18(tmp_path):
+    rc, out = lean_file(tmp_path, "import Snaky\n#print axioms Snaky.snaky_wins_17x17_in_18\n")
+    assert rc == 0 and out.strip() == f"'Snaky.snaky_wins_17x17_in_18' depends on axioms: {STANDARD}", out

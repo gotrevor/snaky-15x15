@@ -46,7 +46,7 @@ jobs:
       - name: Axioms of the headline theorems
         working-directory: lean
         run: |
-          printf 'import Snaky\n#print axioms Snaky.snaky_wins_15x15\n#print axioms Snaky.snaky_wins_17x17_in_20\n' > /tmp/Ax.lean
+          printf 'import Snaky\n#print axioms Snaky.snaky_wins_15x15\n#print axioms Snaky.snaky_wins_17x17_in_20\n#print axioms Snaky.snaky_wins_17x17_in_18\n' > /tmp/Ax.lean
           lake env lean /tmp/Ax.lean | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Tests
         run: |
@@ -80,7 +80,7 @@ jobs:
         run: |
           export PATH="$HOME/verifier-bin:$PATH"
           set -o pipefail
-          for c in Snaky Snaky17; do
+          for c in Snaky Snaky17 Snaky17s18; do
             echo "### comparator $c" >> "$GITHUB_STEP_SUMMARY"
             /usr/bin/time -v lake env comparator Comparator/$c/config.json 2>&1 | tee /tmp/comparator.log
             grep -E "Elapsed|Maximum resident" /tmp/comparator.log >> "$GITHUB_STEP_SUMMARY" || true
