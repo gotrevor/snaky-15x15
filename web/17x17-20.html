@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snaky 17 × 17: play White against Sieben's 20-move strategy</title>
+<meta name="description" content="Try to stop Black from building the Snaky hexomino on a 17 × 17 board. Black plays Nándor Sieben's 20-move proof sequence.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-cards="cards-17x17.txt">
+<header>
+  <h1>Snaky 17 × 17 <span class="sub">Sieben's 20-move strategy</span></h1>
+  <a class="repo" href="https://github.com/gotrevor/snaky-15x15">proof &amp; code on GitHub</a>
+  <a class="repo" href="./">15 × 15: the Lean-proved strategy</a>
+  <a class="repo" href="17x17.html">17 × 17: his newer 18-move strategy</a>
+</header>
+
+<main>
+  <section class="board-wrap">
+    <svg id="board" role="grid" aria-label="17 by 17 board"></svg>
+  </section>
+
+  <aside class="panel">
+    <div id="status" class="status" aria-live="polite">Loading Black's strategy…</div>
+    <div id="bound" class="bound"></div>
+
+    <div class="buttons">
+      <button id="new">New game</button>
+      <button id="undo" title="Take back (← key; → replays)">Take back</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="view"> Show the proof's view</label>
+    <ul id="view-help" class="help" hidden>
+      <li><span class="key key-s"></span> Black's current card answers a move here specifically.
+        A move outside the shaded region gets the card's "pass" answer, as if you hadn't moved.</li>
+      <li><span class="key key-a"></span> Black stones the card is built on.</li>
+      <li><span class="key key-p"></span> Black's answer to the cell under your pointer.</li>
+    </ul>
+
+    <label class="toggle"><input type="checkbox" id="hints"> White hints</label>
+    <ul id="hints-help" class="help" hidden>
+      <li id="hints-best"></li>
+      <li id="hints-legend">Big number: Black moves you give up against your best move.  Small: the most moves
+        Black's strategy can still need after you play there.  Green 0, amber 1-2, red 3+.</li>
+      <li id="hints-pass"></li>
+    </ul>
+
+    <ol id="moves" class="moves"></ol>
+  </aside>
+</main>
+
+<section class="about">
+  <h2>The game</h2>
+  <div class="rules">
+    <svg id="shape" class="shape" viewBox="0 0 5 2" aria-label="the Snaky hexomino"></svg>
+    <p>
+      Black and White take turns claiming cells.  Black wins by owning all six cells of a
+      <b>Snaky</b>, the hexomino on the left, in any rotation or reflection.  White wins by
+      stopping that until the board is full; White's own shapes don't count.  Black moves first.
+      You are White.
+    </p>
+  </div>
+  <p>
+    Black plays Nándor Sieben's <i>proof sequence</i> for Snaky (October 2026,
+    <a href="https://github.com/nandorsieben/Snaky">nandorsieben/Snaky</a>), built from the
+    strategies in OpenAI's <i>Snaky in 21 Maker moves</i>.  It wins within <b>20</b> Black
+    moves, one fewer than OpenAI's 21, and every Black stone and every cell it relies on lies in a
+    251-cell region that fits a 17 × 17 board.  His newer sequence wins within 18:
+    <a href="17x17.html">play it here</a>.
+  </p>
+  <p>
+    For this page his 1,510 situations were converted into 1,738 <i>cards</i> in the format of
+    the <a href="./">15 × 15 page</a>: "Black owns these cells, White has nothing in this region,
+    Black plays here, and Black wins within <i>h</i> moves".  The card checker from the 15 × 15
+    Lean proof (<code>cardcheck</code>, the same checker compiled) accepts the converted set
+    on 17 × 17.  The "promise" counter is the current card's height.
+  </p>
+  <p class="byline">
+    [ Strategy by Nándor Sieben.  Page and card conversion machine-produced by Claude
+    (Anthropic) at Trevor Morris's direction. ]
+  </p>
+  <p class="byline" id="provenance"></p>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
