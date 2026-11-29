@@ -14,6 +14,8 @@ From `proof-sequence-18.html.gz` at `da8236f`, sha256 `a49656b8…fd1926d7`.  Th
 - Converted: 1,973 cards, root height 18.
 - Checked: `lean/.lake/build/bin/cardcheck third_party/sieben/cards-17x17-18.txt` prints
   `VALID cards=1973 root=1972 board=17x17`.
+- Proved: `Snaky.snaky_wins_17x17_in_18` (`lean/Snaky/Result17s18.lean`), the kernel running that
+  checker on this set (`lean/Snaky/Gen17s18/`, from `tools/cards2lean.py --name=Gen17s18`).
 
 Regenerate: `tools/sieben2cards.py proof-sequence-18.html.gz third_party/sieben/cards-17x17-18.txt`.
 
