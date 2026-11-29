@@ -27,3 +27,15 @@ test('build-web: every asset reference carries the hash of the file it names', (
   }
   assert.ok(refs >= 8, `only ${refs} references found`);
 });
+
+test('build-web: every page\'s card set (body data-cards) is shipped', () => {
+  const out = mkdtempSync(join(tmpdir(), 'snaky-web-'));
+  execFileSync('python3', [join(ROOT, 'tools/build-web'), out], { stdio: 'pipe' });
+  const shipped = new Set(readdirSync(out));
+  const want = { '17x17.html': 'cards-17x17-18.txt', '17x17-20.html': 'cards-17x17.txt' };
+  for (const [page, cards] of Object.entries(want)) {
+    const m = readFileSync(join(out, page), 'utf8').match(/data-cards="([^"]+)"/);
+    assert.equal(m?.[1], cards, page);
+    assert.ok(shipped.has(cards), `${page} -> ${cards}`);
+  }
+});

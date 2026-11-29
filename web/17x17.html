@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Snaky 17 × 17: play White against Sieben's 20-move strategy</title>
-<meta name="description" content="Try to stop Black from building the Snaky hexomino on a 17 × 17 board. Black plays Nándor Sieben's 20-move proof sequence.">
+<title>Snaky 17 × 17: play White against Sieben's 18-move strategy</title>
+<meta name="description" content="Try to stop Black from building the Snaky hexomino on a 17 × 17 board. Black plays Nándor Sieben's 18-move proof sequence.">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-cards="cards-17x17.txt">
+<body data-cards="cards-17x17-18.txt">
 <header>
-  <h1>Snaky 17 × 17 <span class="sub">Sieben's 20-move strategy</span></h1>
+  <h1>Snaky 17 × 17 <span class="sub">Sieben's 18-move strategy</span></h1>
   <a class="repo" href="https://github.com/gotrevor/snaky-15x15">proof &amp; code on GitHub</a>
   <a class="repo" href="./">15 × 15: the Lean-proved strategy</a>
+  <a class="repo" href="17x17-20.html">17 × 17: his earlier 20-move strategy</a>
 </header>
 
 <main>
@@ -59,14 +60,15 @@
     </p>
   </div>
   <p>
-    Black plays Nándor Sieben's <i>proof sequence</i> for Snaky (October 2026,
+    Black plays Nándor Sieben's 18-move <i>proof sequence</i> for Snaky (October 2026,
     <a href="https://github.com/nandorsieben/Snaky">nandorsieben/Snaky</a>), built from the
-    strategies in OpenAI's <i>Snaky in 21 Maker moves</i>.  It wins within <b>20</b> Black
-    moves, one fewer than OpenAI's 21, and every Black stone and every cell it relies on lies in a
-    251-cell region that fits a 17 × 17 board.
+    strategies in OpenAI's <i>Snaky in 21 Maker moves</i>.  It wins within <b>18</b> Black
+    moves, three fewer than OpenAI's 21, and every Black stone and every cell it relies on lies in a
+    249-cell region that fits a 17 × 17 board.  His earlier 20-move sequence is
+    <a href="17x17-20.html">playable too</a>.
   </p>
   <p>
-    For this page his 1,510 situations were converted into 1,738 <i>cards</i> in the format of
+    For this page his 1,658 situations were converted into 1,973 <i>cards</i> in the format of
     the <a href="./">15 × 15 page</a>: "Black owns these cells, White has nothing in this region,
     Black plays here, and Black wins within <i>h</i> moves".  The card checker from the 15 × 15
     Lean proof (<code>cardcheck</code>, the same checker compiled) accepts the converted set
